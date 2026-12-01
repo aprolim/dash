@@ -293,6 +293,77 @@
               ></textarea>
             </div>
 
+            <!-- ============================================ -->
+            <!-- PDF DE LA SESIÓN                              -->
+            <!-- Solo en modo edición: necesita el id del      -->
+            <!-- registro, que aún no existe al crear.         -->
+            <!-- ============================================ -->
+            <div v-if="editando" class="border-t pt-4">
+              <label class="block text-sm font-medium text-gray-700 mb-2">
+                Documento PDF
+              </label>
+
+              <!-- Con PDF -->
+              <div v-if="editando.pdfUrl" class="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
+                <img
+                  v-if="editando.imagenUrl"
+                  :src="api.resolverArchivo(editando.imagenUrl)"
+                  alt="Vista previa"
+                  class="w-14 h-20 object-cover rounded border bg-white flex-shrink-0"
+                />
+                <div class="flex-1 min-w-0">
+                  <p class="text-sm text-gray-700 truncate">
+                    📄 {{ editando.pdfNombre || 'Documento.pdf' }}
+                  </p>
+                  <a
+                    :href="api.resolverArchivo(editando.pdfUrl)"
+                    target="_blank"
+                    rel="noopener"
+                    class="text-xs text-[#E03636] hover:underline"
+                  >
+                    Ver PDF →
+                  </a>
+                </div>
+              </div>
+
+              <!-- Sin PDF -->
+              <div v-else class="p-3 bg-gray-50 rounded-lg text-sm text-gray-500">
+                No hay documento PDF cargado
+              </div>
+
+              <!-- Acciones sobre el PDF -->
+              <div class="flex items-center gap-2 mt-3 flex-wrap">
+                <label
+                  class="px-4 py-2 text-sm font-medium rounded-lg border border-[#E03636] text-[#E03636] hover:bg-red-50 cursor-pointer transition-colors"
+                  :class="{ 'opacity-50 pointer-events-none': subiendo === editando.id }"
+                >
+                  {{ subiendo === editando.id
+                    ? 'Subiendo...'
+                    : (editando.pdfUrl ? '📄 Reemplazar PDF' : '📄 Subir PDF') }}
+                  <input
+                    type="file"
+                    accept="application/pdf"
+                    class="hidden"
+                    @change="(e) => onSelectPdf(e, editando!)"
+                  />
+                </label>
+
+                <button
+                  v-if="editando.pdfUrl"
+                  type="button"
+                  @click="quitarPdf(editando)"
+                  class="px-4 py-2 text-sm font-medium rounded-lg border border-red-200 text-red-600 hover:bg-red-50"
+                >
+                  Quitar PDF
+                </button>
+              </div>
+
+              <p class="text-xs text-gray-500 mt-2">
+                El PDF se sube al instante y se genera la imagen de vista previa.
+                No hace falta pulsar "Guardar cambios".
+              </p>
+            </div>
+
             <!-- YouTube -->
             <div>
               <label class="block text-sm font-medium text-gray-700 mb-1">
@@ -594,6 +665,13 @@ const onSelectPdf = async (evento: Event, s: SesionCalendario) => {
     }
 
     await cargar()
+
+    // Si el modal está abierto para esta sesión, refrescar su contenido
+    // para que la nueva imagen y el nombre del PDF aparezcan al instante.
+    if (editando.value && editando.value.id === s.id) {
+      const fresco = sesiones.value.find((x) => x.id === s.id)
+      if (fresco) editando.value = fresco
+    }
   } catch (e: any) {
     mostrarToast(e.message || 'No se pudo subir el PDF', 'error')
   } finally {
@@ -612,6 +690,12 @@ const quitarPdf = async (s: SesionCalendario) => {
     await api.eliminarPdf(s.id)
     mostrarToast('PDF eliminado')
     await cargar()
+
+    // Refrescar el modal si estaba abierto en esta sesión
+    if (editando.value && editando.value.id === s.id) {
+      const fresco = sesiones.value.find((x) => x.id === s.id)
+      if (fresco) editando.value = fresco
+    }
   } catch (e: any) {
     mostrarToast(e.message || 'No se pudo quitar el PDF', 'error')
   }
