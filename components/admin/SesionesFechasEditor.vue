@@ -1,381 +1,646 @@
+<!-- components/admin/SesionesFechasEditor.vue -->
+<!--
+  Gestiona el calendario de sesiones con sus 3 estados:
+
+    1. Solo PDF    → días antes: convocatoria/orden del día
+    2. Video + PDF → después: grabación + PDF final
+
+  La transmisión EN VIVO se gestiona en la pestaña "Videos de Sesiones"
+  (el video de posición 4), no aquí.
+
+  API: /api/sesiones/calendario/*
+-->
 <template>
   <div class="bg-white rounded-lg shadow p-6">
-    <div class="flex justify-between items-center mb-6">
+    <!-- ============================================ -->
+    <!-- CABECERA                                      -->
+    <!-- ============================================ -->
+    <div class="flex flex-wrap justify-between items-start gap-3 mb-6">
       <div>
-        <h2 class="text-xl font-semibold text-gray-900">📅 Fechas de Sesiones</h2>
-        <p class="text-sm text-gray-500 mt-1">Gestiona las fechas que aparecen en el calendario de sesiones</p>
+        <h2 class="text-xl font-semibold text-gray-900">📅 Calendario de Sesiones</h2>
+        <p class="text-sm text-gray-500 mt-1">
+          Documentos que aparecen en el calendario público
+        </p>
       </div>
-      <button 
-        @click="abrirModalCrear"
-        class="px-4 py-2 bg-[#E03636] text-white rounded-lg hover:bg-[#C12F2F] transition flex items-center gap-2"
-      >
-        <span class="text-lg">+</span>
-        Agregar fecha
-      </button>
+
+      <div class="flex gap-2">
+        <button
+          @click="cargar"
+          :disabled="loading"
+          class="px-3 py-2 text-sm bg-gray-100 rounded-lg hover:bg-gray-200 disabled:opacity-50"
+        >
+          🔄 Actualizar
+        </button>
+        <button
+          @click="abrirModalCrear"
+          class="px-4 py-2 bg-[#E03636] text-white rounded-lg hover:bg-[#C12F2F] transition flex items-center gap-2 text-sm font-medium"
+        >
+          <span class="text-lg leading-none">+</span>
+          Agregar sesión
+        </button>
+      </div>
     </div>
 
-    <div v-if="loading" class="flex justify-center py-12">
+    <!-- Aviso si falta ghostscript -->
+    <div
+      v-if="previewsEstado && !previewsEstado.ghostscriptDisponible"
+      class="mb-4 p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-900"
+    >
+      ⚠️ <strong>Ghostscript no está instalado en el servidor.</strong>
+      Los PDFs se guardarán, pero sin imagen de vista previa.
+      <code class="bg-amber-100 px-1.5 py-0.5 rounded text-xs">sudo apt install ghostscript</code>
+    </div>
+
+    <!-- Error -->
+    <div v-if="error" class="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
+      {{ error }}
+    </div>
+
+    <!-- ============================================ -->
+    <!-- CARGANDO                                      -->
+    <!-- ============================================ -->
+    <div v-if="loading && sesiones.length === 0" class="flex justify-center py-12">
       <div class="inline-block w-8 h-8 border-4 border-[#E03636] border-t-transparent rounded-full animate-spin"></div>
-      <p class="ml-3 text-gray-500">Cargando fechas...</p>
+      <p class="ml-3 text-gray-500">Cargando sesiones...</p>
     </div>
 
-    <div v-else-if="fechas.length === 0" class="text-center py-12 text-gray-500">
+    <!-- ============================================ -->
+    <!-- VACÍO                                         -->
+    <!-- ============================================ -->
+    <div v-else-if="sesiones.length === 0" class="text-center py-12 text-gray-500">
       <div class="text-4xl mb-3">📅</div>
-      <p>No hay fechas de sesiones registradas</p>
-      <p class="text-sm text-gray-400 mt-1">Haz clic en "Agregar fecha" para comenzar</p>
+      <p>No hay sesiones en el calendario</p>
+      <p class="text-sm text-gray-400 mt-1">Haz clic en "Agregar sesión" para comenzar</p>
     </div>
 
-    <div v-else>
-      <!-- Selector de mes/año -->
-      <div class="flex items-center gap-4 mb-4">
-        <button @click="cambiarMes(-1)" class="p-2 rounded-lg hover:bg-gray-100">
-          ←
-        </button>
-        <span class="font-medium text-lg">{{ nombreMes }} {{ añoActual }}</span>
-        <button @click="cambiarMes(1)" class="p-2 rounded-lg hover:bg-gray-100">
-          →
-        </button>
-        <button @click="irAlMesActual" class="px-3 py-1 text-sm bg-gray-100 rounded-lg hover:bg-gray-200">
-          Hoy
-        </button>
-      </div>
+    <!-- ============================================ -->
+    <!-- LISTADO                                       -->
+    <!-- ============================================ -->
+    <div v-else class="overflow-x-auto">
+      <table class="w-full divide-y divide-gray-200">
+        <thead class="bg-gray-50">
+          <tr>
+            <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase">Vista</th>
+            <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase">Fecha</th>
+            <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase">Título</th>
+            <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase">Estado</th>
+            <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase">Contenido</th>
+            <th class="px-3 py-3 text-right text-xs font-medium text-gray-500 uppercase">Acciones</th>
+          </tr>
+        </thead>
+        <tbody class="bg-white divide-y divide-gray-200">
+          <tr v-for="s in sesiones" :key="s.id" class="hover:bg-gray-50">
+            <!-- Miniatura -->
+            <td class="px-3 py-2">
+              <div class="w-16 h-20 bg-gray-100 rounded overflow-hidden flex items-center justify-center">
+                <img
+                  v-if="s.imagenUrl"
+                  :src="api.resolverArchivo(s.imagenUrl)"
+                  :alt="s.titulo"
+                  class="w-full h-full object-cover"
+                  loading="lazy"
+                />
+                <span v-else class="text-gray-400 text-xs text-center px-1">
+                  {{ s.pdfUrl ? 'Sin imagen' : '—' }}
+                </span>
+              </div>
+            </td>
 
-      <!-- Tabla de fechas -->
-      <div class="overflow-x-auto">
-        <table class="w-full divide-y divide-gray-200">
-          <thead class="bg-gray-50">
-            <tr>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Fecha</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Título</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Tipo</th>
-              <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Estado</th>
-              <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Acciones</th>
-            </tr>
-          </thead>
-          <tbody class="bg-white divide-y divide-gray-200">
-            <tr v-for="fecha in fechasFiltradas" :key="fecha._id" class="hover:bg-gray-50">
-              <td class="px-4 py-3 text-sm font-medium text-gray-900">
-                {{ formatearFecha(fecha.fecha) }}
-              </td>
-              <td class="px-4 py-3 text-sm text-gray-600">
-                {{ fecha.titulo || 'Sesión del Senado' }}
-              </td>
-              <td class="px-4 py-3 text-sm">
-                <span :class="getTipoClass(fecha.tipo)" class="px-2 py-1 rounded-full text-xs font-medium">
-                  {{ getTipoLabel(fecha.tipo) }}
-                </span>
-              </td>
-              <td class="px-4 py-3 text-sm">
-                <span :class="fecha.esActivo ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-500'" class="px-2 py-1 rounded-full text-xs font-medium">
-                  {{ fecha.esActivo ? 'Activo' : 'Inactivo' }}
-                </span>
-              </td>
-              <td class="px-4 py-3 text-right text-sm">
-                <button @click="toggleFecha(fecha)" class="text-gray-500 hover:text-gray-700 mr-3">
-                  {{ fecha.esActivo ? '⏸️' : '▶️' }}
+            <!-- Fecha -->
+            <td class="px-3 py-3 text-sm whitespace-nowrap">
+              <div class="font-medium text-gray-900">{{ formatearFecha(s.fecha) }}</div>
+              <div v-if="s.hora" class="text-xs text-gray-500">{{ s.hora }}</div>
+            </td>
+
+            <!-- Título -->
+            <td class="px-3 py-3 text-sm">
+              <div class="text-gray-900">{{ s.titulo }}</div>
+              <div class="text-xs text-gray-500">
+                {{ s.tipo }}
+                <span v-if="s.numeroSesion"> · N° {{ s.numeroSesion }}</span>
+              </div>
+            </td>
+
+            <!-- Estado -->
+            <td class="px-3 py-3 text-sm">
+              <span
+                class="inline-block text-xs font-semibold px-2 py-0.5 rounded-full"
+                :class="claseEstado(s.estado)"
+              >
+                {{ s.estadoLabel }}
+              </span>
+            </td>
+
+            <!-- Contenido -->
+            <td class="px-3 py-3 text-xs text-gray-600">
+              <div v-if="s.pdfUrl" class="text-gray-700">📄 PDF</div>
+              <div v-if="s.youtubeUrl" class="text-gray-700">🎥 Video</div>
+              <div v-if="!s.pdfUrl && !s.youtubeUrl" class="text-amber-600">⚠️ Sin contenido</div>
+            </td>
+
+            <!-- Acciones -->
+            <td class="px-3 py-3 text-right">
+              <div class="flex gap-1 justify-end flex-wrap">
+                <label
+                  class="px-2 py-1 text-xs font-medium rounded border border-[#E03636] text-[#E03636] hover:bg-red-50 cursor-pointer"
+                  :class="{ 'opacity-50 pointer-events-none': subiendo === s.id }"
+                  :title="s.pdfUrl ? 'Reemplazar PDF' : 'Subir PDF'"
+                >
+                  {{ subiendo === s.id ? '...' : '📄' }}
+                  <input
+                    type="file"
+                    accept="application/pdf"
+                    class="hidden"
+                    @change="(e) => onSelectPdf(e, s)"
+                  />
+                </label>
+
+                <button
+                  v-if="s.pdfUrl"
+                  @click="quitarPdf(s)"
+                  class="px-2 py-1 text-xs rounded border border-red-200 text-red-600 hover:bg-red-50"
+                  title="Quitar PDF"
+                >
+                  ✕
                 </button>
-                <button @click="abrirModalEditar(fecha)" class="text-blue-600 hover:text-blue-800 mr-3">
+
+                <button
+                  @click="abrirModalEditar(s)"
+                  class="px-2 py-1 text-xs rounded border border-gray-300 text-gray-700 hover:bg-gray-50"
+                  title="Editar"
+                >
                   ✏️
                 </button>
-                <button @click="confirmarEliminar(fecha)" class="text-red-600 hover:text-red-800">
-                  🗑️
+
+                <button
+                  @click="confirmarEliminar(s)"
+                  class="px-2 py-1 text-xs rounded border border-red-200 text-red-600 hover:bg-red-50"
+                  title="Eliminar"
+                >
+                  🗑
                 </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
     </div>
 
-    <!-- Modal de Crear/Editar -->
-    <Modal v-model="showModal" :title="modalTitulo">
-      <form @submit.prevent="guardarFecha" class="space-y-4">
-        <div>
-          <label class="block text-sm font-medium text-gray-700 mb-1">
-            Fecha <span class="text-red-500">*</span>
-          </label>
-          <input
-            v-model="form.fecha"
-            type="date"
-            required
-            class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-[#E03636] focus:border-[#E03636]"
-          />
+    <!-- ============================================ -->
+    <!-- MODAL CREAR / EDITAR                          -->
+    <!-- ============================================ -->
+    <Teleport to="body">
+      <div
+        v-if="modalAbierto"
+        class="fixed inset-0 z-50 flex items-start justify-center bg-black/50 p-4 overflow-y-auto"
+        @click.self="cerrarModal"
+      >
+        <div class="bg-white rounded-xl shadow-2xl w-full max-w-2xl my-8">
+          <div class="flex items-center justify-between px-6 py-4 border-b sticky top-0 bg-white rounded-t-xl z-10">
+            <h2 class="text-lg font-bold text-gray-900">
+              {{ editando ? 'Editar sesión' : 'Nueva sesión' }}
+            </h2>
+            <button @click="cerrarModal" class="text-gray-400 hover:text-gray-700 text-2xl leading-none">×</button>
+          </div>
+
+          <form @submit.prevent="guardar" class="p-6 space-y-5">
+            <div v-if="errorForm" class="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
+              {{ errorForm }}
+            </div>
+
+            <!-- Fecha y número -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">
+                  Fecha <span class="text-red-500">*</span>
+                </label>
+                <input
+                  v-model="form.fecha"
+                  type="date"
+                  required
+                  class="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-[#E03636]"
+                  :class="{ 'border-red-400': errores.fecha }"
+                />
+                <p v-if="errores.fecha" class="text-xs text-red-600 mt-1">{{ errores.fecha }}</p>
+                <p class="text-xs text-gray-500 mt-1">Solo puede haber una sesión por día.</p>
+              </div>
+
+              <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">N° de sesión</label>
+                <input
+                  v-model.number="form.numeroSesion"
+                  type="number"
+                  min="1"
+                  placeholder="Ej: 195"
+                  class="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-[#E03636]"
+                />
+              </div>
+            </div>
+
+            <!-- Título -->
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1">Título</label>
+              <input
+                v-model="form.titulo"
+                type="text"
+                placeholder="Sesión Camaral 195ª"
+                class="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-[#E03636]"
+              />
+            </div>
+
+            <!-- Hora, tipo, modalidad -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Hora</label>
+                <input
+                  v-model="form.hora"
+                  type="time"
+                  class="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-[#E03636]"
+                />
+              </div>
+
+              <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Tipo</label>
+                <select
+                  v-model="form.tipo"
+                  class="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-[#E03636]"
+                >
+                  <option value="ordinaria">Ordinaria</option>
+                  <option value="extraordinaria">Extraordinaria</option>
+                  <option value="especial">Especial</option>
+                </select>
+              </div>
+
+              <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Modalidad</label>
+                <input
+                  v-model="form.modalidad"
+                  type="text"
+                  placeholder="Salón de Sesiones"
+                  class="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-[#E03636]"
+                />
+              </div>
+            </div>
+
+            <!-- Descripción -->
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1">Descripción</label>
+              <textarea
+                v-model="form.descripcion"
+                rows="2"
+                class="w-full px-3 py-2 border rounded-lg text-sm resize-y focus:ring-2 focus:ring-[#E03636]"
+                placeholder="Opcional"
+              ></textarea>
+            </div>
+
+            <!-- YouTube -->
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1">
+                URL de YouTube
+                <span class="text-xs font-normal text-gray-500">(opcional)</span>
+              </label>
+              <input
+                v-model="form.youtubeUrl"
+                type="text"
+                placeholder="https://www.youtube.com/watch?v=..."
+                class="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-[#E03636]"
+              />
+              <p class="text-xs text-gray-500 mt-1">
+                Al agregarla, la sesión pasa al estado <strong>Video + PDF</strong>
+                y muestra la grabación junto al documento.
+                La transmisión EN VIVO se activa desde la pestaña "Videos".
+              </p>
+            </div>
+
+            <!-- Estado calculado -->
+            <div class="p-3 bg-gray-50 rounded-lg">
+              <p class="text-xs text-gray-600">
+                <strong>Estado resultante:</strong>
+                <span class="ml-1 px-2 py-0.5 rounded-full text-xs font-bold" :class="claseEstado(estadoCalculado)">
+                  {{ etiquetaEstado(estadoCalculado) }}
+                </span>
+              </p>
+            </div>
+
+            <div class="flex justify-end gap-3 pt-2">
+              <button
+                type="button"
+                @click="cerrarModal"
+                class="px-5 py-2.5 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                :disabled="guardando"
+                class="px-5 py-2.5 bg-[#E03636] text-white rounded-lg text-sm font-medium hover:bg-[#C12F2F] disabled:opacity-50"
+              >
+                {{ guardando ? 'Guardando...' : (editando ? 'Guardar cambios' : 'Crear sesión') }}
+              </button>
+            </div>
+          </form>
         </div>
-        <div>
-          <label class="block text-sm font-medium text-gray-700 mb-1">Título</label>
-          <input
-            v-model="form.titulo"
-            type="text"
-            class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-[#E03636] focus:border-[#E03636]"
-            placeholder="Ej: Sesión Plenaria Ordinaria"
-          />
-        </div>
-        <div>
-          <label class="block text-sm font-medium text-gray-700 mb-1">Descripción</label>
-          <textarea
-            v-model="form.descripcion"
-            rows="2"
-            class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-[#E03636] focus:border-[#E03636] resize-none"
-            placeholder="Descripción de la sesión"
-          ></textarea>
-        </div>
-        <div>
-          <label class="block text-sm font-medium text-gray-700 mb-1">Tipo</label>
-          <select
-            v-model="form.tipo"
-            class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-[#E03636] focus:border-[#E03636]"
-          >
-            <option value="ordinaria">Ordinaria</option>
-            <option value="extraordinaria">Extraordinaria</option>
-            <option value="especial">Especial</option>
-          </select>
-        </div>
-        <div class="flex justify-end gap-3 pt-4 border-t">
-          <button
-            type="button"
-            @click="showModal = false"
-            class="px-4 py-2 border rounded-lg hover:bg-gray-50"
-          >
-            Cancelar
-          </button>
-          <button
-            type="submit"
-            :disabled="guardando"
-            class="px-4 py-2 bg-[#E03636] text-white rounded-lg hover:bg-[#C12F2F] disabled:opacity-50 flex items-center gap-2"
-          >
-            <span v-if="guardando" class="inline-block w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
-            {{ guardando ? 'Guardando...' : 'Guardar' }}
-          </button>
-        </div>
-      </form>
-    </Modal>
+      </div>
+    </Teleport>
 
     <!-- Toast -->
-    <div v-if="toast.show" class="fixed bottom-4 right-4 px-6 py-3 rounded-lg shadow-lg z-50" :class="toast.type === 'success' ? 'bg-green-500 text-white' : 'bg-red-500 text-white'">
-      {{ toast.message }}
+    <div
+      v-if="toast.show"
+      class="fixed bottom-6 right-6 z-50 px-4 py-3 rounded-lg shadow-lg text-white max-w-sm"
+      :class="toast.tipo === 'success' ? 'bg-green-600' : 'bg-red-600'"
+    >
+      {{ toast.mensaje }}
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, computed } from 'vue'
-import Modal from '~/components/ui/Modal.vue'
+import { ref, reactive, computed, onMounted } from 'vue'
+import { useCalendarioSesionesAdmin } from '~/composables/useCalendarioSesiones'
+import type { SesionCalendario, PayloadSesion } from '~/composables/useCalendarioSesiones'
 
-const API_BASE_URL = 'https://demoback.senado.gob.bo/api'
+const api = useCalendarioSesionesAdmin()
 
-// Estado
-const fechas = ref<any[]>([])
-const loading = ref(false)
+// ============================================
+// ESTADO
+// ============================================
+const sesiones = ref<SesionCalendario[]>([])
+const loading = ref(true)
+const error = ref('')
+const subiendo = ref<string | null>(null)
+const previewsEstado = ref<any>(null)
+
+const modalAbierto = ref(false)
+const editando = ref<SesionCalendario | null>(null)
 const guardando = ref(false)
-const showModal = ref(false)
-const editando = ref(false)
-const fechaSeleccionada = ref<any>(null)
-const mesActual = ref(new Date().getMonth())
-const añoActual = ref(new Date().getFullYear())
+const errorForm = ref('')
 
-const form = ref({
+const toast = reactive({
+  show: false,
+  mensaje: '',
+  tipo: 'success' as 'success' | 'error'
+})
+
+const form = reactive({
   fecha: '',
+  numeroSesion: null as number | null,
   titulo: '',
   descripcion: '',
-  tipo: 'ordinaria'
+  tipo: 'ordinaria',
+  hora: '',
+  modalidad: 'Salón de Sesiones',
+  youtubeUrl: ''
 })
 
-const toast = ref({
-  show: false,
-  message: '',
-  type: 'success' as 'success' | 'error'
-})
+const errores = reactive<Record<string, string>>({})
 
-// Computed
-const nombreMes = computed(() => {
-  const meses = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
-  return meses[mesActual.value]
-})
+// ============================================
+// HELPERS
+// ============================================
+const mostrarToast = (mensaje: string, tipo: 'success' | 'error' = 'success') => {
+  toast.mensaje = mensaje
+  toast.tipo = tipo
+  toast.show = true
+  setTimeout(() => { toast.show = false }, 4000)
+}
 
-const fechasFiltradas = computed(() => {
-  return fechas.value.filter(f => {
-    const fecha = new Date(f.fecha)
-    return fecha.getMonth() === mesActual.value && fecha.getFullYear() === añoActual.value
+const formatearFecha = (iso: string) => {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (isNaN(d.getTime())) return iso
+  return d.toLocaleDateString('es-BO', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC'
   })
+}
+
+const aInputDate = (iso: string) => String(iso || '').slice(0, 10)
+
+const claseEstado = (estado: string) => {
+  const mapa: Record<string, string> = {
+    'en-vivo': 'bg-red-100 text-red-700',
+    'video-pdf': 'bg-blue-100 text-blue-700',
+    'solo-pdf': 'bg-amber-100 text-amber-700',
+    'solo-video': 'bg-purple-100 text-purple-700',
+    vacio: 'bg-gray-100 text-gray-600',
+    inactivo: 'bg-gray-100 text-gray-500'
+  }
+  return mapa[estado] || 'bg-gray-100 text-gray-600'
+}
+
+const etiquetaEstado = (estado: string) => {
+  const mapa: Record<string, string> = {
+    'en-vivo': 'EN VIVO',
+    'video-pdf': 'Video + PDF',
+    'solo-pdf': 'Solo PDF',
+    'solo-video': 'Solo video',
+    vacio: 'Sin contenido'
+  }
+  return mapa[estado] || 'Sin contenido'
+}
+
+/** Estado que tendría el formulario actual. */
+const estadoCalculado = computed(() => {
+  const tienePdf = Boolean(editando.value?.pdfUrl)
+  const tieneYt = Boolean(form.youtubeUrl)
+
+  if (tieneYt && tienePdf) return 'video-pdf'
+  if (tienePdf) return 'solo-pdf'
+  if (tieneYt) return 'solo-video'
+  return 'vacio'
 })
 
-const modalTitulo = computed(() => 
-  editando.value ? 'Editar Fecha de Sesión' : 'Agregar Fecha de Sesión'
-)
-
-// Funciones
-const formatearFecha = (fecha: string) => {
-  const d = new Date(fecha)
-  return d.toLocaleDateString('es-ES', { day: '2-digit', month: 'long', year: 'numeric' })
-}
-
-const getTipoClass = (tipo: string) => {
-  const clases: Record<string, string> = {
-    ordinaria: 'bg-blue-100 text-blue-800',
-    extraordinaria: 'bg-yellow-100 text-yellow-800',
-    especial: 'bg-purple-100 text-purple-800'
-  }
-  return clases[tipo] || 'bg-gray-100 text-gray-800'
-}
-
-const getTipoLabel = (tipo: string) => {
-  const labels: Record<string, string> = {
-    ordinaria: 'Ordinaria',
-    extraordinaria: 'Extraordinaria',
-    especial: 'Especial'
-  }
-  return labels[tipo] || tipo
-}
-
-const cambiarMes = (delta: number) => {
-  const nuevaFecha = new Date(añoActual.value, mesActual.value + delta, 1)
-  mesActual.value = nuevaFecha.getMonth()
-  añoActual.value = nuevaFecha.getFullYear()
-}
-
-const irAlMesActual = () => {
-  const ahora = new Date()
-  mesActual.value = ahora.getMonth()
-  añoActual.value = ahora.getFullYear()
-}
-
-// Cargar fechas
-const cargarFechas = async () => {
+// ============================================
+// CARGA
+// ============================================
+const cargar = async () => {
   loading.value = true
+  error.value = ''
+
   try {
-    const token = localStorage.getItem('auth_token')
-    const response = await fetch(`${API_BASE_URL}/sesiones/fechas/admin`, {
-      headers: { 'Authorization': `Bearer ${token}` }
-    })
-    const result = await response.json()
-    if (result.success) {
-      fechas.value = result.data || []
-    }
-  } catch (error) {
-    console.error('Error cargando fechas:', error)
-    mostrarToast('Error al cargar las fechas', 'error')
+    const resultado = await api.getSesiones({ limite: '100' })
+    sesiones.value = resultado.sesiones
+  } catch (e: any) {
+    error.value = e.message || 'No se pudieron cargar las sesiones'
   } finally {
     loading.value = false
   }
 }
 
-// Guardar fecha
-const guardarFecha = async () => {
-  if (!form.value.fecha) {
-    mostrarToast('La fecha es requerida', 'error')
+const cargarEstadoPreviews = async () => {
+  try {
+    previewsEstado.value = await api.getEstadoPreviews()
+  } catch {
+    previewsEstado.value = null
+  }
+}
+
+// ============================================
+// MODAL
+// ============================================
+const limpiarForm = () => {
+  form.fecha = ''
+  form.numeroSesion = null
+  form.titulo = ''
+  form.descripcion = ''
+  form.tipo = 'ordinaria'
+  form.hora = ''
+  form.modalidad = 'Salón de Sesiones'
+  form.youtubeUrl = ''
+  Object.keys(errores).forEach((k) => delete errores[k])
+  errorForm.value = ''
+}
+
+const abrirModalCrear = () => {
+  limpiarForm()
+  editando.value = null
+  modalAbierto.value = true
+}
+
+const abrirModalEditar = (s: SesionCalendario) => {
+  limpiarForm()
+  editando.value = s
+
+  form.fecha = aInputDate(s.fecha)
+  form.numeroSesion = s.numeroSesion
+  form.titulo = s.titulo
+  form.descripcion = s.descripcion || ''
+  form.tipo = s.tipo
+  form.hora = s.hora || ''
+  form.modalidad = s.modalidad || 'Salón de Sesiones'
+  form.youtubeUrl = s.youtubeUrl || ''
+
+  modalAbierto.value = true
+}
+
+const cerrarModal = () => {
+  modalAbierto.value = false
+  editando.value = null
+  errorForm.value = ''
+}
+
+// ============================================
+// GUARDAR
+// ============================================
+const guardar = async () => {
+  Object.keys(errores).forEach((k) => delete errores[k])
+  errorForm.value = ''
+
+  if (!form.fecha) {
+    errores.fecha = 'La fecha es obligatoria'
     return
   }
 
   guardando.value = true
+
   try {
-    const token = localStorage.getItem('auth_token')
-    const url = editando.value 
-      ? `${API_BASE_URL}/sesiones/fechas/${fechaSeleccionada.value._id}`
-      : `${API_BASE_URL}/sesiones/fechas`
-    
-    const method = editando.value ? 'PUT' : 'POST'
-    
-    const response = await fetch(url, {
-      method,
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`
-      },
-      body: JSON.stringify(form.value)
-    })
-    
-    const result = await response.json()
-    
-    if (result.success) {
-      mostrarToast(editando.value ? 'Fecha actualizada' : 'Fecha creada', 'success')
-      showModal.value = false
-      await cargarFechas()
-    } else {
-      mostrarToast(result.message || 'Error al guardar', 'error')
+    const payload: PayloadSesion = {
+      fecha: form.fecha,
+      numeroSesion: form.numeroSesion || null,
+      titulo: form.titulo || 'Sesión Camaral',
+      descripcion: form.descripcion || '',
+      tipo: form.tipo || 'ordinaria',
+      hora: form.hora || '',
+      modalidad: form.modalidad || 'Salón de Sesiones',
+      youtubeUrl: form.youtubeUrl || null
     }
-  } catch (error) {
-    console.error('Error guardando:', error)
-    mostrarToast('Error al guardar', 'error')
+
+    if (editando.value) {
+      await api.actualizarSesion(editando.value.id, payload)
+      mostrarToast('Sesión actualizada')
+    } else {
+      await api.crearSesion(payload)
+      mostrarToast('Sesión creada')
+    }
+
+    cerrarModal()
+    await cargar()
+  } catch (e: any) {
+    errorForm.value = e.message || 'No se pudo guardar'
   } finally {
     guardando.value = false
   }
 }
 
-// Toggle activo/inactivo
-const toggleFecha = async (fecha: any) => {
+// ============================================
+// PDF
+// ============================================
+const onSelectPdf = async (evento: Event, s: SesionCalendario) => {
+  const input = evento.target as HTMLInputElement
+  const file = input.files?.[0]
+
+  if (!file) return
+
+  if (!file.name.toLowerCase().endsWith('.pdf')) {
+    mostrarToast('Solo se permiten archivos PDF', 'error')
+    input.value = ''
+    return
+  }
+
+  subiendo.value = s.id
+
   try {
-    const token = localStorage.getItem('auth_token')
-    const response = await fetch(`${API_BASE_URL}/sesiones/fechas/${fecha._id}`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${token}`
-      },
-      body: JSON.stringify({ esActivo: !fecha.esActivo })
-    })
-    const result = await response.json()
-    if (result.success) {
-      await cargarFechas()
-      mostrarToast(fecha.esActivo ? 'Fecha desactivada' : 'Fecha activada', 'success')
+    const resultado = await api.subirPdf(s.id, file)
+
+    if (resultado.previewGenerada) {
+      mostrarToast('PDF subido y vista previa generada')
+    } else {
+      mostrarToast(
+        `PDF subido, pero sin vista previa: ${resultado.motivo || 'ghostscript no disponible'}`,
+        'error'
+      )
     }
-  } catch (error) {
-    console.error('Error toggling:', error)
-    mostrarToast('Error al cambiar estado', 'error')
+
+    await cargar()
+  } catch (e: any) {
+    mostrarToast(e.message || 'No se pudo subir el PDF', 'error')
+  } finally {
+    subiendo.value = null
+    input.value = ''
   }
 }
 
-// Eliminar fecha
-const confirmarEliminar = (fecha: any) => {
-  if (confirm(`¿Eliminar la sesión del ${formatearFecha(fecha.fecha)}?`)) {
-    eliminarFecha(fecha)
-  }
-}
+const quitarPdf = async (s: SesionCalendario) => {
+  const ok = window.confirm(
+    `¿Quitar el PDF de "${s.titulo}"?\n\nSe borran el PDF y su imagen de vista previa.`
+  )
+  if (!ok) return
 
-const eliminarFecha = async (fecha: any) => {
   try {
-    const token = localStorage.getItem('auth_token')
-    const response = await fetch(`${API_BASE_URL}/sesiones/fechas/${fecha._id}`, {
-      method: 'DELETE',
-      headers: { 'Authorization': `Bearer ${token}` }
-    })
-    const result = await response.json()
-    if (result.success) {
-      await cargarFechas()
-      mostrarToast('Fecha eliminada', 'success')
-    }
-  } catch (error) {
-    console.error('Error eliminando:', error)
-    mostrarToast('Error al eliminar', 'error')
+    await api.eliminarPdf(s.id)
+    mostrarToast('PDF eliminado')
+    await cargar()
+  } catch (e: any) {
+    mostrarToast(e.message || 'No se pudo quitar el PDF', 'error')
   }
 }
 
-// Abrir modales
-const abrirModalCrear = () => {
-  editando.value = false
-  fechaSeleccionada.value = null
-  form.value = { fecha: '', titulo: '', descripcion: '', tipo: 'ordinaria' }
-  showModal.value = true
-}
+// ============================================
+// ELIMINAR
+// ============================================
+const confirmarEliminar = async (s: SesionCalendario) => {
+  const ok = window.confirm(
+    `¿Eliminar la sesión "${s.titulo}" del ${formatearFecha(s.fecha)}?\n\n` +
+    'Los archivos permanecen en el servidor.'
+  )
+  if (!ok) return
 
-const abrirModalEditar = (fecha: any) => {
-  editando.value = true
-  fechaSeleccionada.value = fecha
-  form.value = {
-    fecha: new Date(fecha.fecha).toISOString().split('T')[0],
-    titulo: fecha.titulo || '',
-    descripcion: fecha.descripcion || '',
-    tipo: fecha.tipo || 'ordinaria'
+  try {
+    await api.eliminarSesion(s.id)
+    mostrarToast('Sesión eliminada')
+    await cargar()
+  } catch (e: any) {
+    mostrarToast(e.message || 'No se pudo eliminar', 'error')
   }
-  showModal.value = true
 }
 
-// Toast
-const mostrarToast = (message: string, type: 'success' | 'error') => {
-  toast.value = { show: true, message, type }
-  setTimeout(() => { toast.value.show = false }, 3000)
-}
-
+// ============================================
+// MONTAJE
+// ============================================
 onMounted(() => {
-  cargarFechas()
+  cargar()
+  cargarEstadoPreviews()
 })
 </script>

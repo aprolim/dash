@@ -6,7 +6,7 @@
       </NuxtLink>
       <div>
         <h1 class="text-2xl font-semibold text-gray-900">Gestión de Sesiones</h1>
-        <p class="text-sm text-gray-500 mt-1">Administra los videos y fechas de sesiones</p>
+        <p class="text-sm text-gray-500 mt-1">Administra los videos y el calendario de sesiones</p>
       </div>
     </div>
     
@@ -31,6 +31,10 @@
     </div>
 
     <!-- Contenido de pestañas -->
+    <!--
+      Videos: incluye el video EN VIVO (posición 4 de SesionesVideo).
+      Calendario: documentos (PDF) y grabaciones por fecha.
+    -->
     <SesionesEditor v-if="tabActivo === 'videos'" />
     <SesionesFechasEditor v-else />
   </div>
