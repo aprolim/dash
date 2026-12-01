@@ -294,17 +294,22 @@
             </div>
 
             <!-- ============================================ -->
-            <!-- PDF DE LA SESIÓN                              -->
-            <!-- Solo en modo edición: necesita el id del      -->
-            <!-- registro, que aún no existe al crear.         -->
+            <!-- PDF DE LA SESIÓN — OBLIGATORIO                -->
+            <!--                                               -->
+            <!-- Al crear: se elige el archivo y se sube       -->
+            <!-- automáticamente después de crear el registro. -->
+            <!-- Al editar: se sube al instante.               -->
             <!-- ============================================ -->
-            <div v-if="editando" class="border-t pt-4">
+            <div class="border-t pt-4">
               <label class="block text-sm font-medium text-gray-700 mb-2">
-                Documento PDF
+                Documento PDF <span class="text-red-500">*</span>
               </label>
 
-              <!-- Con PDF -->
-              <div v-if="editando.pdfUrl" class="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
+              <!-- Ya tiene PDF (modo edición) -->
+              <div
+                v-if="editando && editando.pdfUrl"
+                class="flex items-center gap-3 p-3 bg-gray-50 rounded-lg"
+              >
                 <img
                   v-if="editando.imagenUrl"
                   :src="api.resolverArchivo(editando.imagenUrl)"
@@ -326,14 +331,37 @@
                 </div>
               </div>
 
-              <!-- Sin PDF -->
-              <div v-else class="p-3 bg-gray-50 rounded-lg text-sm text-gray-500">
-                No hay documento PDF cargado
+              <!-- Archivo recién seleccionado al crear -->
+              <div
+                v-else-if="archivoPdfNuevo"
+                class="flex items-center gap-3 p-3 bg-green-50 border border-green-200 rounded-lg"
+              >
+                <span class="text-2xl flex-shrink-0">📄</span>
+                <div class="flex-1 min-w-0">
+                  <p class="text-sm text-gray-800 truncate">{{ archivoPdfNuevo.name }}</p>
+                  <p class="text-xs text-gray-500">
+                    {{ (archivoPdfNuevo.size / 1024 / 1024).toFixed(2) }} MB · se subirá al crear
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  @click="quitarArchivoNuevo"
+                  class="px-2 py-1 text-xs rounded border border-red-200 text-red-600 hover:bg-red-50"
+                >
+                  ✕
+                </button>
               </div>
 
-              <!-- Acciones sobre el PDF -->
+              <!-- Sin PDF -->
+              <div v-else class="p-3 bg-gray-50 rounded-lg text-sm text-gray-500">
+                {{ editando ? 'No hay documento PDF cargado' : 'Selecciona el PDF de la sesión' }}
+              </div>
+
+              <!-- Acciones -->
               <div class="flex items-center gap-2 mt-3 flex-wrap">
+                <!-- Modo edición: sube al instante -->
                 <label
+                  v-if="editando"
                   class="px-4 py-2 text-sm font-medium rounded-lg border border-[#E03636] text-[#E03636] hover:bg-red-50 cursor-pointer transition-colors"
                   :class="{ 'opacity-50 pointer-events-none': subiendo === editando.id }"
                 >
@@ -348,8 +376,22 @@
                   />
                 </label>
 
+                <!-- Modo crear: solo selecciona el archivo -->
+                <label
+                  v-else
+                  class="px-4 py-2 text-sm font-medium rounded-lg border border-[#E03636] text-[#E03636] hover:bg-red-50 cursor-pointer transition-colors"
+                >
+                  {{ archivoPdfNuevo ? '📄 Cambiar archivo' : '📄 Seleccionar PDF' }}
+                  <input
+                    type="file"
+                    accept="application/pdf"
+                    class="hidden"
+                    @change="onSeleccionarPdfNuevo"
+                  />
+                </label>
+
                 <button
-                  v-if="editando.pdfUrl"
+                  v-if="editando && editando.pdfUrl"
                   type="button"
                   @click="quitarPdf(editando)"
                   class="px-4 py-2 text-sm font-medium rounded-lg border border-red-200 text-red-600 hover:bg-red-50"
@@ -358,9 +400,17 @@
                 </button>
               </div>
 
+              <p v-if="errores.pdf" class="text-xs text-red-600 mt-2 font-medium">
+                {{ errores.pdf }}
+              </p>
               <p class="text-xs text-gray-500 mt-2">
-                El PDF se sube al instante y se genera la imagen de vista previa.
-                No hace falta pulsar "Guardar cambios".
+                <template v-if="editando">
+                  El PDF se sube al instante y se genera la imagen de vista previa.
+                  No hace falta pulsar "Guardar cambios".
+                </template>
+                <template v-else>
+                  Al crear la sesión se subirá el PDF y se generará la imagen de vista previa.
+                </template>
               </p>
             </div>
 
@@ -445,6 +495,9 @@ const modalAbierto = ref(false)
 const editando = ref<SesionCalendario | null>(null)
 const guardando = ref(false)
 const errorForm = ref('')
+
+/** Archivo PDF elegido al CREAR (aún no subido: el registro no existe). */
+const archivoPdfNuevo = ref<File | null>(null)
 
 const toast = reactive({
   show: false,
@@ -560,6 +613,7 @@ const limpiarForm = () => {
   form.hora = ''
   form.modalidad = 'Salón de Sesiones'
   form.youtubeUrl = ''
+  archivoPdfNuevo.value = null
   Object.keys(errores).forEach((k) => delete errores[k])
   errorForm.value = ''
 }
@@ -589,7 +643,39 @@ const abrirModalEditar = (s: SesionCalendario) => {
 const cerrarModal = () => {
   modalAbierto.value = false
   editando.value = null
+  archivoPdfNuevo.value = null
   errorForm.value = ''
+}
+
+// ============================================
+// PDF AL CREAR (selección previa, aún sin subir)
+// ============================================
+const onSeleccionarPdfNuevo = (evento: Event) => {
+  const input = evento.target as HTMLInputElement
+  const file = input.files?.[0]
+
+  if (!file) return
+
+  if (!file.name.toLowerCase().endsWith('.pdf')) {
+    errores.pdf = 'Solo se permiten archivos PDF'
+    input.value = ''
+    return
+  }
+
+  if (file.size > 100 * 1024 * 1024) {
+    errores.pdf = 'El PDF supera el límite de 100 MB'
+    input.value = ''
+    return
+  }
+
+  archivoPdfNuevo.value = file
+  delete errores.pdf
+  input.value = ''
+}
+
+const quitarArchivoNuevo = () => {
+  archivoPdfNuevo.value = null
+  delete errores.pdf
 }
 
 // ============================================
@@ -599,10 +685,21 @@ const guardar = async () => {
   Object.keys(errores).forEach((k) => delete errores[k])
   errorForm.value = ''
 
+  let valido = true
+
   if (!form.fecha) {
     errores.fecha = 'La fecha es obligatoria'
-    return
+    valido = false
   }
+
+  // El PDF es obligatorio al crear la sesión.
+  // Al editar no se exige: la sesión puede existir ya sin documento.
+  if (!editando.value && !archivoPdfNuevo.value) {
+    errores.pdf = 'El PDF es obligatorio para crear la sesión'
+    valido = false
+  }
+
+  if (!valido) return
 
   guardando.value = true
 
@@ -619,15 +716,44 @@ const guardar = async () => {
     }
 
     if (editando.value) {
+      // ---------- EDITAR ----------
       await api.actualizarSesion(editando.value.id, payload)
       mostrarToast('Sesión actualizada')
-    } else {
-      await api.crearSesion(payload)
-      mostrarToast('Sesión creada')
-    }
 
-    cerrarModal()
-    await cargar()
+      cerrarModal()
+      await cargar()
+    } else {
+      // ---------- CREAR ----------
+      const creada = await api.crearSesion(payload)
+
+      // Subir el PDF a la sesión recién creada.
+      // Si falla, la sesión queda creada pero se avisa: el usuario
+      // puede reintentar desde el botón 📄 de la tabla.
+      try {
+        const resultado = await api.subirPdf(creada.id, archivoPdfNuevo.value!)
+
+        if (resultado.previewGenerada) {
+          mostrarToast('Sesión creada con PDF y vista previa')
+        } else {
+          mostrarToast(
+            `Sesión creada. PDF subido sin vista previa: ${resultado.motivo || 'ghostscript no disponible'}`,
+            'error'
+          )
+        }
+
+        cerrarModal()
+      } catch (errPdf: any) {
+        // La sesión existe: se cierra el modal y se avisa del fallo del PDF
+        cerrarModal()
+        mostrarToast(
+          `Sesión creada, pero el PDF no se pudo subir: ${errPdf.message}. ` +
+          'Súbelo con el botón 📄 de la tabla.',
+          'error'
+        )
+      }
+
+      await cargar()
+    }
   } catch (e: any) {
     errorForm.value = e.message || 'No se pudo guardar'
   } finally {
