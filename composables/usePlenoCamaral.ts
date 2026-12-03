@@ -134,6 +134,9 @@ export const usePlenoCamaral = () => {
    *
    * Acepta hasta 20 MB. El backend la redimensiona a 800px y la convierte
    * a WebP antes de guardarla, así que el archivo final pesa pocos KB.
+   *
+   * La validación comprueba la FIRMA REAL del archivo (magic bytes), no la
+   * extensión ni el MIME declarado: renombrar un ejecutable a .png no cuela.
    */
   const MAX_FOTO_BYTES = 20 * 1024 * 1024
 
@@ -142,10 +145,13 @@ export const usePlenoCamaral = () => {
     file: File,
     destino: 'titular' | 'suplente' = 'titular'
   ): Promise<{ foto: string; url: string }> => {
-    // Comprobación previa: evita enviar 20 MB para recibir un 413
-    if (file.size > MAX_FOTO_BYTES) {
-      const mb = (file.size / 1024 / 1024).toFixed(1)
-      throw new Error(`La imagen pesa ${mb} MB. El máximo permitido es 20 MB.`)
+    // Comprobación previa: evita enviar 20 MB para recibir un 413 y
+    // descarta archivos que solo aparentan ser imágenes.
+    const { validarImagen } = await import('./useArchivoSeguro')
+    const chequeo = await validarImagen(file, MAX_FOTO_BYTES)
+
+    if (!chequeo.ok) {
+      throw new Error(chequeo.motivo || 'La imagen no es válida.')
     }
 
     const formData = new FormData()

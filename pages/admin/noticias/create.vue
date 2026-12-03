@@ -497,6 +497,8 @@ import { useAuthStore } from '~/stores/auth'
 import { useNews } from '~/composables/useNews'
 import { useSenadores } from '~/composables/useSenadores'
 import TiptapEditor from '~/components/admin/TiptapEditor.vue'
+// 🛡️ Detecta HTML peligroso (<script>, onerror=, javascript: …) antes de guardar
+import { htmlPeligroso } from '~/composables/useHtmlSeguro'
 
 definePageMeta({ layout: 'default', middleware: 'auth' })
 
@@ -986,6 +988,17 @@ const saveNews = async () => {
   
   if (!form.content.trim()) {
     alert('El contenido es requerido')
+    return
+  }
+
+  // 🛡️ Rechaza HTML con <script>, onerror=, javascript: … antes de enviarlo.
+  //    El backend también limpia con `xss()`, pero así el editor avisa al
+  //    usuario en lugar de guardar algo que luego se borraría en silencio.
+  if (htmlPeligroso(form.content)) {
+    alert(
+      'El contenido incluye código no permitido (script, iframe, onerror, javascript: …).\n\n' +
+      'Pega el texto como texto plano y vuelve a aplicar el formato con el editor.'
+    )
     return
   }
   
