@@ -265,8 +265,11 @@ titulo "5. Reglas de bloqueo del C2"
 
 FALTA_REGLA=0
 for ip in "${IPS_C2[@]}"; do
-  iptables -C OUTPUT -d "$ip" -j DROP 2>/dev/null || FALTA_REGLA=1
-  iptables -C INPUT  -s "$ip" -j DROP 2>/dev/null || FALTA_REGLA=1
+  # -C comprueba la existencia de la regla, pero imprime su contenido por
+  #   stderr cuando EXISTE. Sin redirigir, el modo --alerta ensuciaba el log
+  #   con las dos líneas DROP en cada ejecución limpia.
+  iptables -C OUTPUT -d "$ip" -j DROP >/dev/null 2>&1 || FALTA_REGLA=1
+  iptables -C INPUT  -s "$ip" -j DROP >/dev/null 2>&1 || FALTA_REGLA=1
 done
 
 if [ "$FALTA_REGLA" -eq 1 ]; then
