@@ -249,11 +249,14 @@ done
 if [ -n "$CONN" ]; then
   fail "Conexión activa al C2" "$CONN"
 elif [ "$NUEVO_INTENTO" -eq 1 ]; then
-  PROBLEMAS=$((PROBLEMAS+1))
+  # El detalle y el 🚨 ya se imprimieron arriba; aquí solo se contabiliza.
+  # ⚠️ La asignación debe ir en su propia sentencia sin `echo`: si se escribe
+  #    `TOTAL_CHECKS=$((...))` suelta, bash imprime el resultado (el famoso "1").
+  TOTAL_CHECKS=$((TOTAL_CHECKS + 1))
+  PROBLEMAS=$((PROBLEMAS + 1))
 else
   ok "Sin conexiones activas al C2"
 fi
-TOTAL_CHECKS=$((TOTAL_CHECKS+1))
 
 # ════════════════════════════════════════════════════════════
 #  5. BLOQUEO DE FIREWALL
@@ -286,7 +289,13 @@ titulo "6. Claves SSH autorizadas"
 CLAVES_AJENAS=""
 for ak in /root/.ssh/authorized_keys /home/*/.ssh/authorized_keys; do
   [ -f "$ak" ] || continue
-  N=$(grep -cvE '^\s*(#|$)' "$ak" 2>/dev/null || echo 0)
+  # ⚠️ NO usar `$(grep -c ... || echo 0)`: `grep -c` imprime el número Y
+  #    devuelve 1 cuando no hay coincidencias, así que la variable acabaría
+  #    con DOS líneas ("1\n0"). Se lee el número y se fuerza a entero.
+  N=$(grep -cvE '^\s*(#|$)' "$ak" 2>/dev/null)
+  N=$(printf '%s' "${N:-0}" | head -1 | tr -dc '0-9')
+  [ -z "$N" ] && N=0
+
   # Se espera una sola clave por usuario (la del administrador)
   if [ "$N" -gt 2 ]; then
     CLAVES_AJENAS="${CLAVES_AJENAS}${ak}: ${N} claves"$'\n'
