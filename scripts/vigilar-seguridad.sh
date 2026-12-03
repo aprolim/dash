@@ -29,16 +29,19 @@ IPS_C2=(
   "157.245.86.121"
 )
 
-# Patrones del malware conocido (v1 y v2)
+# Patrones del malware conocido (v1 y v2).
+#
+# ⚠️ Solo cadenas MUY específicas del malware. Se dejaron fuera a propósito
+#    `.vg.js`, `GHOST_OK` y `node_init.cjs` sueltos: aparecen en el código
+#    legítimo y en la caché de npm (metadatos de paquetes) como subcadena,
+#    lo que generaba falsos positivos. Los payloads se detectan por NOMBRE
+#    DE ARCHIVO en el bloque 1 ("find"), no por su contenido.
 PATRONES=(
   "lab-6ff805c85a1153d7"
   "_LILITH_VITE_V3"
   "_lilith_orig_emit"
   "672e9988"
-  "GHOST_OK"
-  "node_init.cjs"
-  ".v33.cjs"
-  ".vg.js"
+  "157.245.86.121"
 )
 
 # Rutas donde buscar (excluye directorios con falsos positivos)
@@ -83,14 +86,15 @@ esac
 PROBLEMAS=0
 TOTAL_CHECKS=0
 
-ok()   { TOTAL_CHECKS=$((TOTAL_CHECKS+1)); [ "$MODO" = "normal" ] && echo -e "  ${G}✅${N} $1"; }
+ok()   { TOTAL_CHECKS=$((TOTAL_CHECKS+1)); [ "$MODO" = "normal" ] && printf "  ${G}✅${N} %s\n" "$1"; }
 fail() {
   TOTAL_CHECKS=$((TOTAL_CHECKS+1)); PROBLEMAS=$((PROBLEMAS+1))
-  echo -e "  ${R}🚨 $1${N}"
+  printf "  ${R}🚨 %s${N}\n" "$1"
   [ -n "${2:-}" ] && echo "$2" | sed 's/^/       /'
+  return 0
 }
-warn() { TOTAL_CHECKS=$((TOTAL_CHECKS+1)); [ "$MODO" = "normal" ] && echo -e "  ${Y}⚠️  $1${N}"; }
-titulo() { [ "$MODO" = "normal" ] && echo -e "\n${B}── $1 ──${N}"; }
+warn() { TOTAL_CHECKS=$((TOTAL_CHECKS+1)); [ "$MODO" = "normal" ] && printf "  ${Y}⚠️  %s${N}\n" "$1"; }
+titulo() { [ "$MODO" = "normal" ] && printf "\n${B}── %s ──${N}\n" "$1"; }
 
 # ════════════════════════════════════════════════════════════
 #  1. ARCHIVOS Y PATRONES DEL MALWARE
@@ -102,10 +106,13 @@ for ruta in "${RUTAS_BUSQUEDA[@]}"; do
   [ -d "$ruta" ] || continue
   for p in "${PATRONES[@]}"; do
     # -I ignora binarios (evita falsos positivos en .ko, .so, .mbn)
+    # Se excluye la caché de npm: guarda metadatos y tarballs, no código
+    # que se ejecute. Los paquetes realmente instalados sí se revisan (bloque 10).
     H=$(grep -rlI -- "$p" "$ruta" 2>/dev/null \
         | grep -v '\.bak$' \
         | grep -v 'rules\.v4$' \
         | grep -v 'vigilar-seguridad\.sh$' \
+        | grep -v '/\.npm/_cacache/' \
         | head -5)
     [ -n "$H" ] && HALLAZGOS="${HALLAZGOS}${H}"$'\n'
   done
