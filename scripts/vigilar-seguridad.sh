@@ -86,15 +86,45 @@ esac
 PROBLEMAS=0
 TOTAL_CHECKS=0
 
-ok()   { TOTAL_CHECKS=$((TOTAL_CHECKS+1)); [ "$MODO" = "normal" ] && printf "  ${G}✅${N} %s\n" "$1"; }
+# ⚠️ Todas estas funciones terminan en `return 0` (o `:`).
+#
+# Motivo: cuando la última orden de una función es un `[ ... ] && printf`,
+# si la condición es FALSA la función devuelve 1. Ese código de salida se
+# cuela en la salida estándar cuando la llamada se hace dentro de una
+# expansión, y aparecía como un "1" pegado al final de cada línea.
+# Tampoco pueden usar `echo -e` con $1 suelto: si el mensaje contuviera
+# comodines se expandirían.
+
+ok() {
+  TOTAL_CHECKS=$((TOTAL_CHECKS + 1))
+  if [ "$MODO" = "normal" ]; then
+    printf "  ${G}✅${N} %s\n" "$1"
+  fi
+  return 0
+}
+
 fail() {
-  TOTAL_CHECKS=$((TOTAL_CHECKS+1)); PROBLEMAS=$((PROBLEMAS+1))
+  TOTAL_CHECKS=$((TOTAL_CHECKS + 1))
+  PROBLEMAS=$((PROBLEMAS + 1))
   printf "  ${R}🚨 %s${N}\n" "$1"
   [ -n "${2:-}" ] && echo "$2" | sed 's/^/       /'
   return 0
 }
-warn() { TOTAL_CHECKS=$((TOTAL_CHECKS+1)); [ "$MODO" = "normal" ] && printf "  ${Y}⚠️  %s${N}\n" "$1"; }
-titulo() { [ "$MODO" = "normal" ] && printf "\n${B}── %s ──${N}\n" "$1"; }
+
+warn() {
+  TOTAL_CHECKS=$((TOTAL_CHECKS + 1))
+  if [ "$MODO" = "normal" ]; then
+    printf "  ${Y}⚠️  %s${N}\n" "$1"
+  fi
+  return 0
+}
+
+titulo() {
+  if [ "$MODO" = "normal" ]; then
+    printf "\n${B}── %s ──${N}\n" "$1"
+  fi
+  return 0
+}
 
 # ════════════════════════════════════════════════════════════
 #  1. ARCHIVOS Y PATRONES DEL MALWARE
