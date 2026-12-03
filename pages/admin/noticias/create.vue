@@ -497,8 +497,8 @@ import { useAuthStore } from '~/stores/auth'
 import { useNews } from '~/composables/useNews'
 import { useSenadores } from '~/composables/useSenadores'
 import TiptapEditor from '~/components/admin/TiptapEditor.vue'
-// 🛡️ Detecta HTML peligroso (<script>, onerror=, javascript: …) antes de guardar
-import { htmlPeligroso } from '~/composables/useHtmlSeguro'
+// 🛡️ Detecta HTML peligroso y sanea antes de innerHTML
+import { htmlPeligroso, limpiarHtml } from '~/composables/useHtmlSeguro'
 
 definePageMeta({ layout: 'default', middleware: 'auth' })
 
@@ -806,7 +806,10 @@ const convertirHTMLaBloques = (htmlContent) => {
   
   const bloques = []
   const tempDiv = document.createElement('div')
-  tempDiv.innerHTML = htmlContent
+  // 🛡️ Se sanea ANTES de tocar innerHTML: al asignar HTML crudo, un
+  //    <img onerror=...> se ejecuta aunque el div no esté en el documento.
+  //    limpiarHtml devuelve solo etiquetas y atributos de la lista blanca.
+  tempDiv.innerHTML = limpiarHtml(htmlContent)
   
   const procesarTextoConMarcadores = (texto) => {
     if (!texto) return []
