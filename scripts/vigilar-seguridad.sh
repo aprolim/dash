@@ -289,16 +289,18 @@ titulo "6. Claves SSH autorizadas"
 CLAVES_AJENAS=""
 for ak in /root/.ssh/authorized_keys /home/*/.ssh/authorized_keys; do
   [ -f "$ak" ] || continue
-  # ⚠️ NO usar `$(grep -c ... || echo 0)`: `grep -c` imprime el número Y
-  #    devuelve 1 cuando no hay coincidencias, así que la variable acabaría
-  #    con DOS líneas ("1\n0"). Se lee el número y se fuerza a entero.
-  N=$(grep -cvE '^\s*(#|$)' "$ak" 2>/dev/null)
-  N=$(printf '%s' "${N:-0}" | head -1 | tr -dc '0-9')
-  [ -z "$N" ] && N=0
+  # ⚠️ La variable se llama NUM_CLAVES, NO `N`: `N` es el código ANSI de reset
+  #    de color. Al reutilizar `N` para contar, todos los printf posteriores
+  #    imprimían el número en lugar del escape y se veía un "1" pegado.
+  #    Tampoco vale `$(grep -c ... || echo 0)`: grep -c imprime el número Y
+  #    devuelve 1 sin coincidencias, dejando dos líneas en la variable.
+  NUM_CLAVES=$(grep -cvE '^\s*(#|$)' "$ak" 2>/dev/null)
+  NUM_CLAVES=$(printf '%s' "${NUM_CLAVES:-0}" | head -1 | tr -dc '0-9')
+  [ -z "$NUM_CLAVES" ] && NUM_CLAVES=0
 
   # Se espera una sola clave por usuario (la del administrador)
-  if [ "$N" -gt 2 ]; then
-    CLAVES_AJENAS="${CLAVES_AJENAS}${ak}: ${N} claves"$'\n'
+  if [ "$NUM_CLAVES" -gt 2 ]; then
+    CLAVES_AJENAS="${CLAVES_AJENAS}${ak}: ${NUM_CLAVES} claves"$'\n'
   fi
 done
 
