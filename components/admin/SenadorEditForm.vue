@@ -98,6 +98,22 @@
             />
           </div>
 
+          <!-- Sexo: define si el portal escribe "Senador por" o "Senadora por" -->
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">
+              Sexo
+              <span class="text-xs font-normal text-gray-400">(para "Senador/Senadora por")</span>
+            </label>
+            <select
+              v-model="form.sexo"
+              class="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-primary-500"
+            >
+              <option :value="null">Sin definir (Senador/a)</option>
+              <option value="F">Femenino (Senadora)</option>
+              <option value="M">Masculino (Senador)</option>
+            </select>
+          </div>
+
           <div>
             <label class="block text-sm font-medium text-gray-700 mb-1">Estado</label>
             <select
@@ -140,6 +156,22 @@
               placeholder="Senador Suplente"
               class="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-primary-500"
             />
+          </div>
+
+          <!-- Sexo del suplente: define "Senador/Senadora Suplente por" -->
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">
+              Sexo del suplente
+              <span class="text-xs font-normal text-gray-400">(para "Senador/Senadora")</span>
+            </label>
+            <select
+              v-model="form.sexoSuplente"
+              class="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-primary-500"
+            >
+              <option :value="null">Sin definir (Senador/a)</option>
+              <option value="F">Femenino (Senadora)</option>
+              <option value="M">Masculino (Senador)</option>
+            </select>
           </div>
 
           <div>
@@ -388,6 +420,8 @@ const form = reactive<Record<string, any>>({
   partyColor: props.senador.partyColor || '#2E7078',
   department: props.senador.department || '',
   cargo: props.senador.cargo || '',
+  // 'M' | 'F' | null — decide si el portal escribe Senador o Senadora
+  sexo: props.senador.sexo || null,
   comision: props.senador.comision || '',
   comite: props.senador.comite || '',
   estado: props.senador.estado || 'activo',
@@ -402,6 +436,8 @@ const form = reactive<Record<string, any>>({
 
   // Suplente
   cargoSuplente: props.senador.cargoSuplente || '',
+  // 'M' | 'F' | null — decide si el portal escribe Senador o Senadora
+  sexoSuplente: props.senador.sexoSuplente || null,
   comiteSuplente: props.senador.comiteSuplente || '',
   fechaNacimientoSuplente: props.senador.fechaNacimientoSuplente || '',
   nacidoEnSuplente: props.senador.nacidoEnSuplente || '',
@@ -466,6 +502,7 @@ const enviar = () => {
     payload = {
       suplente: String(form.name).trim(),
       cargoSuplente: form.cargoSuplente,
+      sexoSuplente: form.sexoSuplente || null,
       comiteSuplente: form.comiteSuplente,
       fechaNacimientoSuplente: form.fechaNacimientoSuplente,
       nacidoEnSuplente: form.nacidoEnSuplente,
@@ -485,6 +522,7 @@ const enviar = () => {
       partyColor: form.partyColor,
       department: form.department,
       cargo: form.cargo,
+      sexo: form.sexo || null,
       comision: form.comision,
       comite: form.comite,
       estado: form.estado,

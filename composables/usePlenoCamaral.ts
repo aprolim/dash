@@ -129,11 +129,25 @@ export const usePlenoCamaral = () => {
    * @param file      archivo de imagen
    * @param destino   'titular' (campo `foto`) o 'suplente' (campo `fotoSuplente`)
    */
+  /**
+   * Sube la foto de un senador.
+   *
+   * Acepta hasta 20 MB. El backend la redimensiona a 800px y la convierte
+   * a WebP antes de guardarla, así que el archivo final pesa pocos KB.
+   */
+  const MAX_FOTO_BYTES = 20 * 1024 * 1024
+
   const uploadFoto = async (
     id: number,
     file: File,
     destino: 'titular' | 'suplente' = 'titular'
   ): Promise<{ foto: string; url: string }> => {
+    // Comprobación previa: evita enviar 20 MB para recibir un 413
+    if (file.size > MAX_FOTO_BYTES) {
+      const mb = (file.size / 1024 / 1024).toFixed(1)
+      throw new Error(`La imagen pesa ${mb} MB. El máximo permitido es 20 MB.`)
+    }
+
     const formData = new FormData()
     formData.append('foto', file)
     formData.append('destino', destino)
