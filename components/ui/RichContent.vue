@@ -3,9 +3,12 @@
   Renderiza HTML enriquecido (salida de Tiptap) de forma SEGURA.
 
   ⚠️ Nunca se usa `v-html` con el valor crudo: el contenido pasa antes por
-     DOMPurify, que elimina <script>, onerror=, javascript: y demás vectores
-     de XSS. El backend ya limpia con `app.use(xss())`, pero si un documento
-     se escribe directamente en MongoDB, esa defensa no actúa; esto sí.
+     `limpiarHtml`, que reconstruye el HTML a partir de un árbol inerte y
+     conserva solo las etiquetas y atributos de la lista blanca. Elimina
+     <script>, onerror=, javascript: y demás vectores de XSS.
+
+     No usa DOMPurify (no hay salida a npm en el servidor): solo APIs
+     nativas del navegador, así que no añade dependencias.
 -->
 <template>
   <div class="rich-content prose prose-lg max-w-none" v-html="contenidoSeguro"></div>
@@ -13,40 +16,13 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import DOMPurify from 'dompurify'
+import { limpiarHtml } from '~/composables/useHtmlSeguro'
 
 const props = defineProps<{
   content: string
 }>()
 
-/** Etiquetas permitidas: las que puede generar el editor Tiptap. */
-const PERMITIDAS = [
-  'p', 'br', 'strong', 'b', 'em', 'i', 'u', 's', 'strike',
-  'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
-  'ul', 'ol', 'li', 'blockquote', 'hr', 'code', 'pre',
-  'a', 'img', 'table', 'thead', 'tbody', 'tr', 'th', 'td',
-  'span', 'div'
-]
-
-/** Atributos permitidos (sin `style`, sin `on*`). */
-const ATRIBUTOS = ['href', 'title', 'target', 'rel', 'src', 'alt', 'width', 'height', 'class']
-
-const contenidoSeguro = computed(() => {
-  const html = props.content || ''
-
-  // En SSR no hay `window`, así que DOMPurify no puede ejecutarse.
-  // Se devuelve vacío para no renderizar HTML sin sanear en el servidor.
-  if (typeof window === 'undefined') return ''
-
-  return DOMPurify.sanitize(html, {
-    ALLOWED_TAGS: PERMITIDAS,
-    ALLOWED_ATTR: ATRIBUTOS,
-    // Bloquea javascript:, data: y vbscript: en enlaces e imágenes
-    ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto|tel):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i,
-    // Fuerza a que los enlaces externos no abran con acceso al origen
-    ADD_ATTR: ['target', 'rel']
-  })
-})
+const contenidoSeguro = computed(() => limpiarHtml(props.content))
 </script>
 
 <style scoped>
