@@ -136,13 +136,23 @@ for ruta in "${RUTAS_BUSQUEDA[@]}"; do
   [ -d "$ruta" ] || continue
   for p in "${PATRONES[@]}"; do
     # -I ignora binarios (evita falsos positivos en .ko, .so, .mbn)
-    # Se excluye la caché de npm: guarda metadatos y tarballs, no código
-    # que se ejecute. Los paquetes realmente instalados sí se revisan (bloque 10).
+    # Exclusiones:
+    #   .bak            → respaldos de configuración
+    #   rules.v4        → las propias reglas de iptables contienen la IP del C2
+    #   vigilar-...     → este script contiene los patrones que busca
+    #   _cacache        → la caché de npm guarda metadatos/tarballs, no código activo
+    #   *_history       → ¡CRÍTICO! los historiales de shell contienen los
+    #                     comandos de búsqueda escritos por el administrador
+    #                     (grep "_LILITH..." etc.) y generaban falsos positivos
     H=$(grep -rlI -- "$p" "$ruta" 2>/dev/null \
         | grep -v '\.bak$' \
         | grep -v 'rules\.v4$' \
         | grep -v 'vigilar-seguridad\.sh$' \
         | grep -v '/\.npm/_cacache/' \
+        | grep -v '/\.bash_history$' \
+        | grep -v '/\.zsh_history$' \
+        | grep -v '/\.python_history$' \
+        | grep -v '/\.lesshst$' \
         | head -5)
     [ -n "$H" ] && HALLAZGOS="${HALLAZGOS}${H}"$'\n'
   done
