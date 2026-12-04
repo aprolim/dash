@@ -238,8 +238,14 @@ for ip in "${IPS_C2[@]}"; do
   C=$(ss -tunap 2>/dev/null | grep -F "$ip")
   [ -n "$C" ] && CONN="${CONN}${C}"$'\n'
 
-  # Contador de paquetes que el firewall ha bloqueado
-  CNT=$(iptables -L -n -v 2>/dev/null | grep -F "$ip" | awk '{print $1}' | tr '\n' ' ' | sed 's/ $//')
+  # Contador de paquetes que el firewall ha bloqueado.
+  #
+  # ⚠️ Hay DOS reglas por IP (INPUT y OUTPUT), así que awk devuelve dos
+  #    números. Se suman para obtener un único valor comparable: si la suma
+  #    crece, alguien intentó conectar en cualquier dirección.
+  #    Antes se comparaba la cadena completa ("0 3 "), que cambiaba de orden
+  #    entre ejecuciones y generaba falsos positivos.
+  CNT=$(iptables -L -n -v 2>/dev/null | grep -F "$ip" | awk '{s += $1} END {print s+0}')
   ARCHIVO="$DIR_ESTADO/$ip.pkts"
 
   if [ -f "$ARCHIVO" ]; then
